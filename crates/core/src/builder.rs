@@ -410,6 +410,18 @@ impl<S: Signer> TxBuilder<S> {
             }
         }
 
+        // A claim that cannot sign (expired, empty nonce range, no signature)
+        // is refused here, before the nonce is resolved, for the reason the
+        // genesis guard gives above. Only the range check needs the nonce, so
+        // it stays with the claim block below.
+        if let Some(claim) = &self.trading_key_claim {
+            let now_secs = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            claim.validate(now_secs)?;
+        }
+
         // 1. Resolve nonce: manual > provider > default fallback
         let nonce = if let Some(nonce) = self.manual_nonce {
             nonce
@@ -467,15 +479,11 @@ impl<S: Signer> TxBuilder<S> {
 
         // 3.5 Embed TradingKeyClaim if present.
         //
-        // The claim is validated for structural correctness (expiry, nonce range,
-        // signature presence) and then serialized into the `SignerInfo.signing_options`
-        // field, where verifiers extract it and verify it cryptographically.
+        // The claim passed `validate` before the nonce was resolved. Here the
+        // resolved nonce is checked against its range, and the claim is then
+        // serialized into the `SignerInfo.signing_options` field, where
+        // verifiers extract it and verify it cryptographically.
         if let Some(ref claim) = self.trading_key_claim {
-            let now_secs = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_secs())
-                .unwrap_or(0);
-            claim.validate(now_secs)?;
             if !(claim.nonce_sub_range_start..claim.nonce_sub_range_end).contains(&nonce.sub) {
                 return Err(SigningError::invalid_claim(
                     "nonce sub is outside the trading key claim range",
@@ -730,6 +738,65 @@ mod tests {
             0,
             "the nonce provider must not be consulted for a build that cannot succeed",
         );
+    }
+
+    /// A claim that fails `validate` is refused before the nonce provider is
+    /// consulted, for the same reason as the genesis guard above: a provider
+    /// nonce fetched for a transaction that is never built is burned.
+    #[tokio::test]
+    async fn an_invalid_claim_does_not_burn_a_monotonic_nonce() {
+        let valid = TradingKeyClaim {
+            issuer: AccountId([0x11; 32]),
+            subject: AccountId([0x22; 32]),
+            permissions: 1,
+            max_daily_usd: 1_000,
+            expiry_timestamp: u64::MAX,
+            nonce_sub_range_start: 0,
+            nonce_sub_range_end: 10,
+            signature: Signature::Ed25519([0x33; 64]),
+        };
+        let expired = TradingKeyClaim {
+            expiry_timestamp: 1,
+            ..valid.clone()
+        };
+        let empty_range = TradingKeyClaim {
+            nonce_sub_range_start: 10,
+            nonce_sub_range_end: 10,
+            ..valid.clone()
+        };
+        let unsigned = TradingKeyClaim {
+            signature: Signature::Ed25519([0u8; 64]),
+            ..valid
+        };
+
+        for (case, claim) in [
+            ("expired", expired),
+            ("empty range", empty_range),
+            ("unsigned", unsigned),
+        ] {
+            let calls = Arc::new(AtomicUsize::new(0));
+            let err = TxBuilder::new(StubSigner)
+                .chain_id("morpheum-test-1")
+                .with_genesis_hash(TEST_GENESIS_HASH)
+                .with_trading_key_claim(claim)
+                .with_nonce_provider(CountingNonceProvider {
+                    calls: Arc::clone(&calls),
+                })
+                .add_message(stub_message())
+                .sign()
+                .await
+                .expect_err("an invalid claim must not be signable");
+
+            assert!(
+                matches!(err, SigningError::InvalidClaim(_)),
+                "{case}: expected InvalidClaim, got {err:?}"
+            );
+            assert_eq!(
+                calls.load(Ordering::SeqCst),
+                0,
+                "{case}: the nonce provider must not be consulted for a claim that cannot sign",
+            );
+        }
     }
 
     /// A signer that records the `SignDoc` it was handed — the exact bytes its

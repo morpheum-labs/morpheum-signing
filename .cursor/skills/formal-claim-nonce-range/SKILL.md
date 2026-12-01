@@ -33,7 +33,7 @@ Code the harnesses run, at the sync commit. A change here means rerun the group 
 | `crates/core/src/builder.rs` | `TxBuilder::new`, which copies the signer's claim | 110-111 | p1 |
 | | `with_nonce`, `with_nonce_provider`, `with_trading_key_claim` | 285, 292, 352 | p1 |
 | | `nonce_with_claim_sub_start` | 357 | p1 |
-| | `sign`: genesis guard, stored-claim comparison, nonce resolution, claim block, nonce stamp | 377-547 (398, 402-411, 413-420, 468-491, 543) | p1 |
+| | `sign`: genesis guard, stored-claim comparison, claim validation, nonce resolution, claim block, nonce stamp | 377-555 (398, 402-411, 413-423, 425-432, 482-499, 551) | p1 |
 | `crates/core/src/claim.rs` | `validate` | 85 | p1 p2 |
 | | `verify` | 118 | p2 |
 | | `TradingKeyClaimProto` (range fields are tags 6 and 7), `encode_to_vec`, `to_proto_any`, `decode_from_signing_options`, `to_proto_inner` | 31-49, 172, 181, 211, 261 | codec p1, and the cargo tests |
@@ -56,7 +56,7 @@ Code a stub replaces. A rerun cannot see a change here, so re-check that stub's 
 To see what a branch changed, run these from the repo root:
 
 ```bash
-git diff --stat 3d6885d -- crates/core/src/builder.rs crates/core/src/claim.rs \
+git diff --stat b10a2b6 -- crates/core/src/builder.rs crates/core/src/claim.rs \
   crates/core/src/verifier.rs crates/core/src/types.rs crates/core/src/error.rs \
   crates/core/src/signer.rs crates/core/src/nonce.rs
 git -C ../morpheum-proto diff --stat 82c218d -- proto/tx/v1
@@ -161,10 +161,10 @@ Rerun the group you ran and the cargo tests. Every harness should PASS again, wh
 
 ## Sync record
 
-- Sync commit: `3d6885d`. It names the product code this check was confirmed against. `formal/` and this skill may land in a later commit, so compare the covered code against the sync commit with the diff commands above.
+- Sync commit: `b10a2b6`. It names the product code this check was confirmed against. `formal/` and this skill may land in a later commit, so compare the covered code against the sync commit with the diff commands above.
 - Sibling checkouts: cryptogram `6e32940`, morpheum-primitives `3b396b5`, morpheum-proto `82c218d`.
 - Tools: Kani 0.68.0 with CBMC 6.11.0. rustc 1.98.1 for the cargo tests.
-- Result: 19 of 19 PASS, and the cargo tests pass (6 tests).
+- Result: at `3d6885d` 19 of 19 PASS and the cargo tests pass (6 tests). At `b10a2b6`, which moved claim validation in `sign` ahead of nonce resolution, the p1 group passes 15 of 15 again. The p2 and codec code did not change between the two commits.
 
 Move the sync commit forward only after you confirm that the verification still describes the code at the new commit. Run everything there, and check each item and line in both covered-code tables.
 
