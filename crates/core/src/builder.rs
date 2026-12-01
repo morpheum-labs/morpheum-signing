@@ -410,6 +410,18 @@ impl<S: Signer> TxBuilder<S> {
             }
         }
 
+        // A claim that cannot sign (expired, empty nonce range, no signature)
+        // is refused here, before the nonce is resolved, for the reason the
+        // genesis guard gives above. Only the range check needs the nonce, so
+        // it stays with the claim block below.
+        if let Some(claim) = &self.trading_key_claim {
+            let now_secs = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            claim.validate(now_secs)?;
+        }
+
         // 1. Resolve nonce: manual > provider > default fallback
         let nonce = if let Some(nonce) = self.manual_nonce {
             nonce
@@ -467,15 +479,11 @@ impl<S: Signer> TxBuilder<S> {
 
         // 3.5 Embed TradingKeyClaim if present.
         //
-        // The claim is validated for structural correctness (expiry, nonce range,
-        // signature presence) and then serialized into the `SignerInfo.signing_options`
-        // field, where verifiers extract it and verify it cryptographically.
+        // The claim passed `validate` before the nonce was resolved. Here the
+        // resolved nonce is checked against its range, and the claim is then
+        // serialized into the `SignerInfo.signing_options` field, where
+        // verifiers extract it and verify it cryptographically.
         if let Some(ref claim) = self.trading_key_claim {
-            let now_secs = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_secs())
-                .unwrap_or(0);
-            claim.validate(now_secs)?;
             if !(claim.nonce_sub_range_start..claim.nonce_sub_range_end).contains(&nonce.sub) {
                 return Err(SigningError::invalid_claim(
                     "nonce sub is outside the trading key claim range",
