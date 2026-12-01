@@ -5,7 +5,11 @@
 //! `p1_<source>_nonce_<new|setter>_stores_<nothing|same|other>`).
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use morpheum_signing_core::{claim::TradingKeyClaim, error::SigningError, types::SignedTx};
+use morpheum_signing_core::{
+    claim::TradingKeyClaim,
+    error::SigningError,
+    types::{PublicKey, SignedTx},
+};
 use morpheum_signing_formal::sign_case::*;
 
 /// A counterexample's values, consumed in draw order.
@@ -37,6 +41,13 @@ impl Draw for Values<'_> {
 }
 
 const DAY: u64 = 86_400;
+
+/// P1's `to_account_id` stub returns `SUBJECT` for `KEY`, so `SUBJECT` must be
+/// `KEY`'s real id for the harnesses to see what the real `sign` sees.
+#[test]
+fn subject_is_the_real_account_id_of_the_signing_key() {
+    assert_eq!(PublicKey::Ed25519(KEY).to_account_id().0, SUBJECT);
+}
 
 /// The real clock cannot be set, so a replay keeps the counterexample's
 /// ordering of expiry against the clock instead of the clock itself. `sign`

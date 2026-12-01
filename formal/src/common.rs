@@ -4,7 +4,11 @@
 // count as uses.
 #![allow(dead_code)]
 pub use crate::sign_case::*;
-use morpheum_signing_core::{claim::TradingKeyClaim, proto::tx::v1::Nonce, types::AccountId};
+use morpheum_signing_core::{
+    claim::TradingKeyClaim,
+    proto::tx::v1::Nonce,
+    types::{AccountId, PublicKey},
+};
 
 /// Draws every value with `kani::any`.
 pub struct KaniAny;
@@ -63,6 +67,14 @@ pub fn skip_field_unreachable(
 /// an id that is being dropped, which nothing reads afterwards, so skipping it
 /// changes no value any harness observes.
 pub fn skip_account_wipe(_id: &mut AccountId) {}
+
+/// Stub for `PublicKey::to_account_id` in P1: `SUBJECT`, `KEY`'s real id, for
+/// every key. `sign` hashes only its signer's key, which is always `KEY` in
+/// P1, so the stub returns the real value on every call P1 makes. It skips
+/// SHA-256, whose round loops run past P1's unwind bound.
+pub fn key_account_id(_key: &PublicKey) -> AccountId {
+    AccountId(SUBJECT)
+}
 
 /// Stub for `TradingKeyClaim::encode_to_vec`: the expiry, range start and
 /// range end as fixed-width big-endian integers. Every other claim field is the

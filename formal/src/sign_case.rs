@@ -20,7 +20,12 @@ use prost::Message;
 
 /// The signing key. Concrete: no range check reads key bytes.
 pub const KEY: [u8; 32] = [0x11; 32];
-pub const SUBJECT: [u8; 32] = [0x22; 32];
+/// `KEY`'s account id, the SHA-256 of its bytes. `sign` refuses a claim whose
+/// subject is any other id. `tests/replay.rs` checks it against the real hash.
+pub const SUBJECT: [u8; 32] = [
+    0x02, 0xd4, 0x49, 0xa3, 0x1f, 0xbb, 0x26, 0x7c, 0x8f, 0x35, 0x2e, 0x99, 0x68, 0xa7, 0x9e, 0x3e,
+    0x5f, 0xc9, 0x5c, 0x1b, 0xbe, 0xaa, 0x50, 0x2f, 0xd6, 0x45, 0x4e, 0xbd, 0xe5, 0xa4, 0xbe, 0xdc,
+];
 /// Non-zero, so `TradingKeyClaim::validate` does not refuse it as unset.
 pub const CLAIM_SIG: [u8; 64] = [0x33; 64];
 

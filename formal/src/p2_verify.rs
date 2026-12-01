@@ -125,7 +125,7 @@ fn default_body(_: &TxBody) -> TxBody {
 }
 
 /// Stub for `PublicKey::to_account_id`: any id on every call, so the claim's
-/// issuer may or may not match the signer.
+/// subject may or may not match the signer.
 fn any_account_id(_key: &PublicKey) -> AccountId {
     AccountId(kani::any())
 }
