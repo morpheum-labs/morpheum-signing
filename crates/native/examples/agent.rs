@@ -16,16 +16,22 @@ use std::time::{SystemTime, UNIX_EPOCH};
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("Morpheum AI Agent Signing Example");
 
-    // 1. Prepare Agent ID and TradingKey seed
+    // 1. Prepare the account owner, Agent ID and TradingKey seed
+    let owner = AccountId([2u8; 32]); // In production: the account that delegates to the agent
     let agent_id = AccountId([1u8; 32]); // In production: derive from registered Agent DID
     let trading_key_seed = [99u8; 32]; // In production: securely stored or derived
 
-    // 2. Build TradingKeyClaim (VC delegation with nonce sub-range)
+    // The claim's subject is the account id of the TradingKey, the key that signs.
+    let trading_key = AgentSigner::new(&trading_key_seed, agent_id.clone(), None)
+        .public_key()
+        .to_account_id();
+
+    // 2. The owner issues a TradingKeyClaim to the TradingKey (VC delegation with nonce sub-range)
     let now_secs = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
 
     let trading_key_claim = VcClaimBuilder::new()
-        .issuer(agent_id.clone())
-        .subject(agent_id.clone())
+        .issuer(owner)
+        .subject(trading_key)
         .permissions(1 << 0) // TRADE permission
         .max_daily_usd(1_000_000)
         .expiry(now_secs + 86_400) // 24 hours from now

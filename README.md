@@ -89,9 +89,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 let now_secs = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
 
+// The account owner issues the claim to the trading key that signs.
 let claim = VcClaimBuilder::new()
-    .issuer(agent_id.clone())
-    .subject(agent_id.clone())
+    .issuer(owner_account_id)
+    .subject(signer.public_key().to_account_id())
     .permissions(1 << 0)                   // TRADE
     .nonce_sub_range(1000, 2000)
     .expiry(now_secs + 86_400)             // 24 hours
@@ -301,7 +302,7 @@ This SDK is designed for production deployment with the following guarantees:
 
 **Robustness**
 - Comprehensive `SigningError` enum with clear, actionable messages.
-- Input validation: empty transactions are rejected, claims are validated before embedding.
+- Input validation: empty transactions are rejected, claims are validated before embedding, and a claim whose subject is not the signing key is refused.
 - Multi-chain address mapping handles all address formats deterministically.
 - Feature-gated capabilities for minimal attack surface in constrained builds.
 

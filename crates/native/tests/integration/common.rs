@@ -50,17 +50,30 @@ pub fn now_secs() -> u64 {
         .unwrap_or(1_700_000_000)
 }
 
+/// Seed of the trading key that agent tests sign with.
+pub const TRADING_KEY_SEED: [u8; 32] = [99u8; 32];
+
+/// Account id of the `TRADING_KEY_SEED` trading key, the id a claim's
+/// subject must equal for that key to sign with the claim.
+#[must_use]
+pub fn trading_key_account_id() -> AccountId {
+    morpheum_signing_native::AgentSigner::new(&TRADING_KEY_SEED, AccountId::ZERO, None)
+        .public_key()
+        .to_account_id()
+}
+
 /// Creates a valid test `TradingKeyClaim` for agent-related tests.
 ///
-/// This claim includes a reasonable expiry (24 hours from now) and a nonce
-/// sub-range suitable for testing agent delegation and parallelism.
+/// The owner `test_account_id()` issues it to the `TRADING_KEY_SEED` trading
+/// key, with an expiry 24 hours from now and a nonce sub-range suitable for
+/// testing agent delegation and parallelism.
 #[must_use]
 pub fn test_trading_key_claim() -> TradingKeyClaim {
     let now = now_secs();
 
     VcClaimBuilder::new()
         .issuer(test_account_id())
-        .subject(test_account_id())
+        .subject(trading_key_account_id())
         .permissions(1 << 0) // TRADE permission
         .max_daily_usd(1_000_000)
         .expiry(now + 86_400) // 24 hours from now

@@ -72,10 +72,16 @@ async function main() {
     try {
         const nowSecs = Math.floor(Date.now() / 1000);
 
+        // The subject is the account id of the key that signs: the SHA-256
+        // of the 32-byte ed25519 public key Phantom signs with.
+        const signingAccountId = new Uint8Array(
+            await crypto.subtle.digest("SHA-256", window.phantom.solana.publicKey.toBytes())
+        );
+
         // Build a TradingKeyClaim for agent delegation
         const claim = new VcClaimBuilder()
-            .issuer(new Uint8Array(32).fill(1))
-            .subject(new Uint8Array(32).fill(2))
+            .issuer(new Uint8Array(32).fill(1))      // the account owner's AccountId
+            .subject(signingAccountId)               // the key that signs
             .permissions(0x01n)                      // TRADE permission
             .maxDailyUsd(50_000n)                     // $50k daily limit
             .expiry(BigInt(nowSecs + 86_400))                // 24 hours

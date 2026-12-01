@@ -10,11 +10,10 @@ use prost::Message;
 
 #[tokio::test]
 pub async fn test_agent_signing_flow() {
-    let trading_key_seed = [99u8; 32];
     let agent_id = test_account_id();
     let trading_key_claim = test_trading_key_claim();
 
-    let signer = AgentSigner::new(&trading_key_seed, agent_id, Some(trading_key_claim.clone()));
+    let signer = AgentSigner::new(&TRADING_KEY_SEED, agent_id, Some(trading_key_claim.clone()));
 
     let market_any = Any {
         type_url: "type.googleapis.com/market.v1.MsgCreateMarketRequest".to_string(),
@@ -87,7 +86,7 @@ pub async fn test_agent_without_claim() {
 #[tokio::test]
 pub async fn test_agent_signs_the_claim_stored_on_the_signer() {
     let claim = test_trading_key_claim();
-    let signer = AgentSigner::new(&[99u8; 32], test_account_id(), Some(claim.clone()));
+    let signer = AgentSigner::new(&TRADING_KEY_SEED, test_account_id(), Some(claim.clone()));
 
     let signed = agent(signer)
         .chain_id(ORDER_CHAIN_ID)
@@ -116,7 +115,7 @@ pub async fn test_agent_signs_the_claim_stored_on_the_signer() {
 #[tokio::test]
 pub async fn test_tx_builder_new_signs_the_stored_claim_on_the_no_provider_path() {
     let claim = test_trading_key_claim();
-    let signer = AgentSigner::new(&[99u8; 32], test_account_id(), Some(claim.clone()));
+    let signer = AgentSigner::new(&TRADING_KEY_SEED, test_account_id(), Some(claim.clone()));
 
     let signed = TxBuilder::new(signer)
         .chain_id(ORDER_CHAIN_ID)
@@ -142,7 +141,7 @@ pub async fn test_tx_builder_new_signs_the_stored_claim_on_the_no_provider_path(
 #[tokio::test]
 pub async fn test_agent_and_tx_builder_new_sign_the_same_bytes() {
     let claim = test_trading_key_claim();
-    let seed = [99u8; 32];
+    let seed = TRADING_KEY_SEED;
 
     let via_agent = agent(AgentSigner::new(
         &seed,
@@ -265,7 +264,7 @@ pub async fn test_sign_refuses_a_trading_key_claim_that_disagrees_with_the_signe
     let attached = claim_bytes_differ(&stored);
     let sub = attached.nonce_sub_range_start;
     let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let signer = AgentSigner::new(&[99u8; 32], test_account_id(), Some(stored));
+    let signer = AgentSigner::new(&TRADING_KEY_SEED, test_account_id(), Some(stored));
 
     let result = agent(signer)
         .chain_id(ORDER_CHAIN_ID)
@@ -289,7 +288,7 @@ pub async fn test_tx_builder_new_refuses_a_trading_key_claim_that_disagrees() {
     let attached = claim_bytes_differ(&stored);
     let sub = attached.nonce_sub_range_start;
     let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let signer = AgentSigner::new(&[99u8; 32], test_account_id(), Some(stored));
+    let signer = AgentSigner::new(&TRADING_KEY_SEED, test_account_id(), Some(stored));
 
     let result = TxBuilder::new(signer)
         .chain_id(ORDER_CHAIN_ID)
@@ -317,7 +316,7 @@ pub async fn test_identical_trading_key_claim_bytes_still_sign() {
         "the caller passes the stored claim's bytes"
     );
 
-    let signer = AgentSigner::new(&[99u8; 32], test_account_id(), Some(stored.clone()));
+    let signer = AgentSigner::new(&TRADING_KEY_SEED, test_account_id(), Some(stored.clone()));
     let signed = agent(signer)
         .chain_id(ORDER_CHAIN_ID)
         .with_genesis_hash(ORDER_GENESIS_HASH)
@@ -397,11 +396,8 @@ async fn sign_order(signer: AgentSigner, claim: TradingKeyClaim) -> SignedTx {
 
 #[tokio::test]
 pub async fn test_agent_order_verifies_under_trading_key_and_binds_claim() {
-    let signer = AgentSigner::new(&[99u8; 32], test_account_id(), None);
-    let claim = TradingKeyClaim {
-        subject: AccountId([0xAB; 32]),
-        ..test_trading_key_claim()
-    };
+    let signer = AgentSigner::new(&TRADING_KEY_SEED, test_account_id(), None);
+    let claim = test_trading_key_claim();
 
     let signed = sign_order(signer.clone(), claim.clone()).await;
     let resigned = sign_order(signer.clone(), claim.clone()).await;
@@ -466,7 +462,7 @@ pub async fn test_agent_order_verifies_under_trading_key_and_binds_claim() {
         Some(claim),
         "the signed tx carries the exact claim"
     );
-    let expected_address = "ab".repeat(32);
+    let expected_address = hex::encode(trading_key_account_id().0);
     assert_eq!(
         signer_info.trading_key_address.as_deref(),
         Some(expected_address.as_str()),
@@ -496,7 +492,7 @@ pub async fn test_agent_claim_keeps_a_supplied_sub() {
         "the supplied sub must itself sit inside the claim range"
     );
 
-    let signer = AgentSigner::new(&[99u8; 32], test_account_id(), None);
+    let signer = AgentSigner::new(&TRADING_KEY_SEED, test_account_id(), None);
     let signed = agent(signer)
         .chain_id(ORDER_CHAIN_ID)
         .with_genesis_hash(ORDER_GENESIS_HASH)
@@ -521,7 +517,7 @@ async fn sign_order_with_manual_sub(
     claim: TradingKeyClaim,
     sub: u32,
 ) -> Result<SignedTx, SigningError> {
-    let signer = AgentSigner::new(&[99u8; 32], test_account_id(), None);
+    let signer = AgentSigner::new(&TRADING_KEY_SEED, test_account_id(), None);
     agent(signer)
         .chain_id(ORDER_CHAIN_ID)
         .with_genesis_hash(ORDER_GENESIS_HASH)

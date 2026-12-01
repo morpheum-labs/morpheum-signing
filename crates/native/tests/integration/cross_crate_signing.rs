@@ -64,9 +64,9 @@ fn payload_to_any(type_url: &str, payload: &Payload) -> Any {
     }
 }
 
-/// Creates an `AgentSigner` with a `TradingKeyClaim` whose issuer matches
-/// the signer's public key — required by `verify_signed_tx`, which binds the
-/// claim's issuer to the signer.
+/// Creates an `AgentSigner` with a `TradingKeyClaim` whose subject is the
+/// signer's public key — required by `verify_signed_tx`, which binds the
+/// claim's subject to the signing key.
 fn create_agent_with_matching_claim(seed: &[u8; 32]) -> (AgentSigner, TradingKeyClaim) {
     // Derive the public key AccountId first (this is what the verifier checks).
     let temp = AgentSigner::new(seed, AccountId::ZERO, None);
@@ -373,9 +373,9 @@ async fn test_agent_claim_roundtrip() {
 fn matching_claim(seed: &[u8; 32]) -> TradingKeyClaim {
     let (signer, claim) = create_agent_with_matching_claim(seed);
     assert_eq!(
-        claim.issuer,
+        claim.subject,
         signer.public_key().to_account_id(),
-        "the fixture issuer is the signing key"
+        "the fixture subject is the signing key"
     );
     claim
 }

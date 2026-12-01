@@ -35,6 +35,7 @@ Preconditions:
 ## Gotchas
 
 - `TradingKeyClaim::verify` checks expiry, nonce range, a non-zero signature, and that `claim.issuer` matches `issuer_pubkey.to_account_id()`. It does not verify the ed25519 signature. `PASSED` means those checks succeeded. Chain-side curve verification is outside this example.
+- The subject must be the account id of the key that signs. `NativeSigner::from_seed(&[99u8; 32])` and `AgentSigner::new(&[99u8; 32], ..)` hold the same ed25519 key, so the subject set from the first matches the second. `sign()` refuses any other subject with `InvalidClaim`.
 - The example keeps going after `FAILED` and can still exit 0. Exit 0 without `PASSED` is `FAIL` for this drive. Do not drop the `PASSED` line to match that continuation.
 - The signature in the file is the public placeholder `[1u8; 64]`. It is non-zero, so the structural check accepts it. Replacing it with an all-zero signature makes `verify` fail. Leave the example unchanged.
 - `TxHash` spacing here is eight spaces between the word and the colon, not the ten spaces used by `examples/native.rs` and `examples/agent.rs`.
