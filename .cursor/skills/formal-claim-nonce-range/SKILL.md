@@ -1,6 +1,6 @@
 ---
 name: formal-claim-nonce-range
-description: "Kani proofs that a trading-key claim transaction keeps nonce.sub inside the claim's [start, end). TxBuilder::sign never returns one outside it, and verify_signed_tx rejects one with no nonce or a nonce.sub outside the range. The claim codec round trip is checked by Kani on fixed claims and by a boundary test. Use when a change touches TxBuilder::new or sign or their nonce and claim setters, TradingKeyClaim encoding, decoding, validate or verify, verify_signed_tx, SignedTx, the claim error variants, the Signer or NonceProvider traits, or the Tx, AuthInfo, SignerInfo, SigningOptions or Nonce protos, or to check whether the nonce-range promise still holds."
+description: "Kani proofs that a trading-key claim transaction keeps nonce.sub inside the claim's [start, end). TxBuilder::sign never returns one outside it, and verify_signed_tx rejects one with no nonce or a nonce.sub outside the range. The claim codec round trip is checked by Kani on fixed claims and by a boundary test. Use when a change touches TxBuilder::new or sign or their nonce and claim setters, TradingKeyClaim encoding, decoding or validate, PublicKey::from_proto_any or to_account_id, verify_signed_tx, SignedTx, the claim error variants, the Signer or NonceProvider traits, or the Tx, AuthInfo, SignerInfo, SigningOptions or Nonce protos, or to check whether the nonce-range promise still holds."
 ---
 
 # Formal check: trading-key claim nonce range
@@ -31,14 +31,14 @@ Code the harnesses run, at the sync commit. A change here means rerun the group 
 | File | Item | Lines | Rerun |
 | --- | --- | --- | --- |
 | `crates/core/src/builder.rs` | `TxBuilder::new`, which copies the signer's claim | 110-111 | p1 |
-| | `with_nonce`, `with_nonce_provider`, `with_trading_key_claim` | 285, 292, 352 | p1 |
-| | `nonce_with_claim_sub_start` | 357 | p1 |
-| | `sign`: genesis guard, stored-claim comparison, claim validation, nonce resolution, claim block, nonce stamp | 377-555 (398, 402-411, 413-423, 425-432, 482-499, 551) | p1 |
+| | `with_nonce`, `with_nonce_provider`, `with_trading_key_claim` | 285, 292, 356 | p1 |
+| | `nonce_with_claim_sub_start` | 361 | p1 |
+| | `sign`: genesis guard, stored-claim comparison, claim validation and subject check, nonce resolution, claim block, nonce stamp | 381-570 (402, 406-415, 417-438, 440-447, 497-514, 566) | p1 |
 | `crates/core/src/claim.rs` | `validate` | 85 | p1 p2 |
-| | `verify` | 118 | p2 |
 | | `TradingKeyClaimProto` (range fields are tags 6 and 7), `encode_to_vec`, `to_proto_any`, `decode_from_signing_options`, `to_proto_inner` | 31-49, 172, 181, 211, 261 | codec p1, and the cargo tests |
-| `crates/core/src/verifier.rs` | `verify_signed_tx`: preimage ladder call, key parse, claim block | 132-274 (179, 200, 233-249) | p2 |
+| `crates/core/src/verifier.rs` | `verify_signed_tx`: preimage ladder call, key parse, claim block with its subject check | 132-278 (179, 200, 233-253) | p2 |
 | `crates/core/src/types.rs` | `Signature`, `SignedTx` | 272, 311 | p1 p2 |
+| | `PublicKey::from_proto_any`, which `sign` runs on its signer's key | 171 | p1 |
 | `crates/core/src/error.rs` | `InvalidClaim` and `ClaimVerification`, whose messages the covers match | 66, 73, 150-157 | p1 p2 |
 | `crates/core/src/signer.rs`, `crates/core/src/nonce.rs` | the `Signer` and `NonceProvider` traits, which P1 implements with its own types | signer.rs:41-89, nonce.rs:21-28 | p1 |
 | `../morpheum-proto` | `Tx`, `AuthInfo`, `SignerInfo`, `SigningOptions` and `Nonce` in `proto/tx/v1` | sibling repo | everything |
@@ -47,8 +47,9 @@ Code a stub replaces. A rerun cannot see a change here, so re-check that stub's 
 
 | Item | Where | Replaced in |
 | --- | --- | --- |
-| `PublicKey::from_proto_any`, `PublicKey::to_account_id` | `crates/core/src/types.rs:171, 223` | p2 |
-| `verify_signature` | `crates/core/src/verifier.rs:297` | p2 |
+| `PublicKey::from_proto_any` | `crates/core/src/types.rs:171` | p2 |
+| `PublicKey::to_account_id` | `crates/core/src/types.rs:223` | p1 p2 |
+| `verify_signature` | `crates/core/src/verifier.rs:301` | p2 |
 | `accepted_preimages` | `../morpheum-primitives`, `src/tx` | p2 |
 | the default `Signer::account_id` and `Signer::trading_key_claim` | `crates/core/src/signer.rs:61, 89` | p1, whose signer overrides both |
 | `SystemTime::now`, and prost's message encoders | std, prost | p1 |
@@ -56,11 +57,11 @@ Code a stub replaces. A rerun cannot see a change here, so re-check that stub's 
 To see what a branch changed, run these from the repo root:
 
 ```bash
-git diff --stat b10a2b6 -- crates/core/src/builder.rs crates/core/src/claim.rs \
+git diff --stat e34436a -- crates/core/src/builder.rs crates/core/src/claim.rs \
   crates/core/src/verifier.rs crates/core/src/types.rs crates/core/src/error.rs \
   crates/core/src/signer.rs crates/core/src/nonce.rs
-git -C ../morpheum-proto diff --stat 82c218d -- proto/tx/v1
-git -C ../morpheum-primitives diff --stat 3b396b5 -- src/tx
+git -C ../morpheum-proto diff --stat 13c0860 -- proto/tx/v1
+git -C ../morpheum-primitives diff --stat a2151fd -- src/tx
 ```
 
 Before a PR that touches anything in either table, run everything.
@@ -87,10 +88,10 @@ cargo test --manifest-path formal/Cargo.toml     # codec boundary grid and P1 re
 `run.sh` takes several groups or harness names at once. It builds once, then prints one line per harness and a summary. On unmodified code at the sync commit, with 2 jobs on a lightly loaded machine:
 
 ```text
-summary: 19 harnesses, 19 PASS, 0 FAIL, 0 VACUOUS, 0 ERROR, 0 TIMEOUT in 1036s; exit 0
+summary: 19 harnesses, 19 PASS, 0 FAIL, 0 VACUOUS, 0 ERROR, 0 TIMEOUT in 1069s; exit 0
 ```
 
-In that run each p1 harness took 33 to 202 s, the p2 harnesses 133 and 246 s, and the codec harnesses 12 and 14 s, so with 2 jobs the p1 group takes about 14 minutes, p2 about 4 and codec under 1. [reference.md](reference.md) lists each harness. The build before them took 33 s in a fresh checkout, and `run.sh` prints its time. Machine load stretches these times a lot. One harness took 112 s on a quiet machine and 547 s at load 200. The cargo tests take a few seconds after their first build.
+In that run each p1 harness took 33 to 216 s, the p2 harnesses 137 and 212 s, and each codec harness 14 s, so with 2 jobs the p1 group takes about 14 minutes, p2 about 4 and codec under 1. [reference.md](reference.md) lists each harness. The build before them took 33 s in a fresh checkout, and `run.sh` prints its time. Machine load stretches these times a lot. One harness took 112 s on a quiet machine and 547 s at load 200. The cargo tests take a few seconds after their first build.
 
 `run.sh` builds into `$CARGO_TARGET_DIR`, which defaults to `formal/target`, and writes each run's logs under its `formal-logs/<UTC time>-<pid>/`. They hold `summary.txt` and a `.log` and `.result` per harness. A later run in the same checkout reuses the target dir and rebuilds only what changed. Each checkout needs its own target dir, and `run.sh` refuses one that another checkout built. `formal/run.sh --help` prints the options and environment variables.
 
@@ -129,7 +130,7 @@ A FAIL is either a bug in the covered code or a harness or stub that no longer m
 
 **Codec (`codec::*`).** A failed `codec::roundtrip.assertion.1` is a real codec bug, because every codec stub is exact or fails when reached. A failed check that names a stub, such as "from_utf8 on bytes other than the claim type URL" or "prost skipped an unknown field", means the decode took a path the stub does not model. Then `cargo test --manifest-path formal/Cargo.toml --test codec_roundtrip` decides. It runs the real codec with no stubs and prints the first boundary claim whose decoded claim differs. If it fails, the codec bug is real. If it passes, extend the stub.
 
-**P2 (`p2_verify::*`).** There is no replay. Print the values with `--playback` and read them against `formal/src/p2_verify.rs`. The `run.sh` header lists their order. Each P2 stub returns the range that [reference.md](reference.md) states and argues is enough. A FAIL is real only when one transaction, one account number and one `now` could make every stub call in the trace return what it shows, all at once. For example, the two `to_account_id` calls for one signer (verifier.rs:230, and claim.rs:125 through `claim.verify`) must return the same id. A FAIL that needs anything else is a modeling error.
+**P2 (`p2_verify::*`).** There is no replay. Print the values with `--playback` and read them against `formal/src/p2_verify.rs`. The `run.sh` header lists their order. Each P2 stub returns the range that [reference.md](reference.md) states and argues is enough. A FAIL is real only when one transaction, one account number and one `now` could make every stub call in the trace return what it shows, all at once. For example, the two `to_account_id` calls for one signer (verifier.rs:230 and 236) must return the same id. A FAIL that needs anything else is a modeling error.
 
 ## After you fix or drop a change
 
@@ -150,7 +151,7 @@ Rerun the group you ran and the cargo tests. Every harness should PASS again, wh
 - Anything outside `SignedTx.tx`. P1 reads the in-memory `Tx`. `SignedTx.raw_bytes` and `tx_raw` are `TxRaw` encodings, and `TxRaw` has no nonce field. The harness signer ignores the `SignDoc`, so P1 also says nothing about what the signature binds.
 - What `VerifiedTx` reports on `Ok`. P2 checks only whether the call fails.
 - Signers other than the harness's own. P1 fixes what `Signer` returns. The native and wasm signers are not run.
-- Claims whose issuer, subject, permissions, daily limit or signature vary. P1 and both codec checks fix them. The range checks do not read them, but that is argued, not run.
+- Claims whose issuer, subject, permissions, daily limit or signature vary. P1 and both codec checks fix them. The range checks do not read them, but that is argued, not run. P1's subject is the signing key's account id, so `sign`'s refusal of any other subject never runs in P1.
 - Builder fields the harnesses fix. The memo, gas limit, agent DID and presentation keep their defaults, the genesis hash is one byte, and the trading key address is "k". So the genesis refusal and the address derived from the claim's subject never run. Transactions with more than one message are not run either.
 - What the verifier relies on: signature checks, the preimage ladder from `morpheum-primitives`, public-key parsing and account-id hashing. P2 lets each return any outcome. It proves the range logic holds whatever they decide, not that they decide correctly.
 - The claim's own signature. `verify_signed_tx` leaves its cryptographic check to the chain side (claim.rs:106-110) and refuses only an all-zero one (claim.rs:92). P2 fixes it to a non-zero value, so P2 says nothing about it.
@@ -161,10 +162,10 @@ Rerun the group you ran and the cargo tests. Every harness should PASS again, wh
 
 ## Sync record
 
-- Sync commit: `b10a2b6`. It names the product code this check was confirmed against. `formal/` and this skill may land in a later commit, so compare the covered code against the sync commit with the diff commands above.
-- Sibling checkouts: cryptogram `6e32940`, morpheum-primitives `3b396b5`, morpheum-proto `82c218d`.
+- Sync commit: `e34436a`. It names the product code this check was confirmed against. `formal/` and this skill may land in a later commit, so compare the covered code against the sync commit with the diff commands above.
+- Sibling checkouts: cryptogram `5ace694`, morpheum-primitives `a2151fd`, morpheum-proto `13c0860`.
 - Tools: Kani 0.68.0 with CBMC 6.11.0. rustc 1.98.1 for the cargo tests.
-- Result: at `3d6885d` 19 of 19 PASS and the cargo tests pass (6 tests). At `b10a2b6`, which moved claim validation in `sign` ahead of nonce resolution, the p1 group passes 15 of 15 again. The p2 and codec code did not change between the two commits.
+- Result: at `3d6885d` 19 of 19 PASS and the cargo tests pass (6 tests). At `b10a2b6`, which moved claim validation in `sign` ahead of nonce resolution, the p1 group passes 15 of 15 again. The p2 and codec code did not change between the two commits. At `e34436a`, which requires the claim subject to be the signing key in `sign` and `verify_signed_tx`, 19 of 19 PASS and the cargo tests pass (7 tests). P1 then needed its claim subject set to the signing key's real account id and a `to_account_id` stub, and breaks M1 and V1 still FAIL with the checks the break table names.
 
 Move the sync commit forward only after you confirm that the verification still describes the code at the new commit. Run everything there, and check each item and line in both covered-code tables.
 

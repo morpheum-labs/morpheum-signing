@@ -62,6 +62,7 @@ macro_rules! p1_harness {
         #[kani::stub(std::time::SystemTime::now, any_system_time)]
         #[kani::stub(morpheum_signing_core::claim::TradingKeyClaim::encode_to_vec, fixed_width_claim_bytes)]
         #[kani::stub(<morpheum_signing_core::types::AccountId as core::ops::Drop>::drop, skip_account_wipe)]
+        #[kani::stub(morpheum_signing_core::types::PublicKey::to_account_id, key_account_id)]
         #[kani::stub(prost::encoding::message::encode, skip_message_encode)]
         #[kani::stub(prost::encoding::message::encode_repeated, skip_repeated_message_encode)]
         #[kani::stub(prost::encoding::message::encoded_len, zero_message_len)]

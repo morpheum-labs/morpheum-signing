@@ -50,7 +50,7 @@ pub struct VerifiedTx {
     /// Extracted and structurally verified `TradingKeyClaim` (agent flow only).
     ///
     /// Present when a signer's `signing_options` contains a claim with
-    /// `algo_hint == "trading_key_claim"`. The claim's issuer has been
+    /// `algo_hint == "trading_key_claim"`. The claim's subject has been
     /// verified to match the signer's public key, expiry has been checked,
     /// and `nonce.sub` lies in `[nonce_sub_range_start, nonce_sub_range_end)`.
     ///
@@ -127,8 +127,8 @@ pub struct VerifiedTx {
 /// - A binding `ctx` requires would be vacuous (genesis binding required but
 ///   `ctx` carries no genesis hash, or nonce binding required but the
 ///   transaction carries no nonce).
-/// - A `TradingKeyClaim` is malformed, expired, has issuer mismatch, has no
-///   `nonce`, or does not cover `nonce.sub`.
+/// - A `TradingKeyClaim` is malformed or expired, names a subject other than
+///   the signing key, has no `nonce`, or does not cover `nonce.sub`.
 pub fn verify_signed_tx(
     signed_tx: &SignedTx,
     ctx: &TxVerifyContext<'_>,
@@ -232,8 +232,12 @@ pub fn verify_signed_tx(
         // 5. Extract TradingKeyClaim if present (agent flow)
         if let Some(opts) = &si.signing_options {
             if let Some(claim) = TradingKeyClaim::decode_from_signing_options(opts)? {
-                // Structural + issuer verification (expiry + issuer-pubkey match)
-                claim.verify(now, &pubkey)?;
+                claim.validate(now)?;
+                if claim.subject != pubkey.to_account_id() {
+                    return Err(SigningError::claim_verification(
+                        "claim subject does not match the signing key",
+                    ));
+                }
                 let Some(nonce) = tx.nonce.as_ref() else {
                     return Err(SigningError::claim_verification(
                         "trading key claim requires a nonce.sub inside its range",

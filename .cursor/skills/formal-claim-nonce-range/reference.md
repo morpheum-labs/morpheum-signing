@@ -16,7 +16,7 @@ The harness name spells the configuration: `p1_<source>_nonce_<new|setter>_store
 
 That gives 15 harnesses. `new` with `other` is left out. With `TxBuilder::new` the attached claim is the stored one, so it explores the same states as `new` with `same`.
 
-The harness draws the builder claim's range and expiry, the stored claim's range for `other`, every nonce field, whether the provider answers, and the clock. The claim's issuer, subject, permissions, daily limit and signature are fixed. The range checks read only the range, the expiry and whether the signature is all zero.
+The harness draws the builder claim's range and expiry, the stored claim's range for `other`, every nonce field, whether the provider answers, and the clock. The claim's issuer, subject, permissions, daily limit and signature are fixed. The subject is `SUBJECT`, the account id of the signing key `KEY`, so `sign`'s subject check passes on every path. The range checks read only the range, the expiry and whether the signature is all zero.
 
 `assert_p1` checks every `Ok` result:
 
@@ -55,9 +55,10 @@ Each stub replaces one function for cost or to range over outcomes. "Re-check wh
 
 | Stub (in `formal/src`) | Replaces | Harnesses | Why the property cannot tell the difference | Re-check when |
 | --- | --- | --- | --- | --- |
-| `common::any_system_time` | `std::time::SystemTime::now` | p1 | Any instant up to `i64::MAX` seconds after the epoch. After `sign`'s `duration_since(UNIX_EPOCH).map(as_secs).unwrap_or(0)`, that is every `now_secs` the real clock can produce. A pre-epoch clock maps to 0, which a draw of 0 also gives. | `sign`'s clock read (builder.rs:418-421) |
-| `common::fixed_width_claim_bytes` | `TradingKeyClaim::encode_to_vec` | p1 | Expiry, start and end as fixed-width big-endian bytes. Every other field is the same in every claim p1 builds, so on those claims this encoding is deterministic and injective, like prost's. `sign` reads claim bytes only to compare the stored and attached claims (builder.rs:406) and to embed one (builder.rs:493-498). Both depend only on those two properties. | how `sign` uses claim bytes, or a claim field that p1 starts to vary |
+| `common::any_system_time` | `std::time::SystemTime::now` | p1 | Any instant up to `i64::MAX` seconds after the epoch. After `sign`'s `duration_since(UNIX_EPOCH).map(as_secs).unwrap_or(0)`, that is every `now_secs` the real clock can produce. A pre-epoch clock maps to 0, which a draw of 0 also gives. | `sign`'s clock read (builder.rs:427-430) |
+| `common::fixed_width_claim_bytes` | `TradingKeyClaim::encode_to_vec` | p1 | Expiry, start and end as fixed-width big-endian bytes. Every other field is the same in every claim p1 builds, so on those claims this encoding is deterministic and injective, like prost's. `sign` reads claim bytes only to compare the stored and attached claims (builder.rs:410) and to embed one (builder.rs:508-513). Both depend only on those two properties. | how `sign` uses claim bytes, or a claim field that p1 starts to vary |
 | `common::skip_message_encode`, `skip_repeated_message_encode`, `zero_message_len`, `zero_repeated_message_len` | `prost::encoding::message::{encode, encode_repeated, encoded_len, encoded_len_repeated}` | p1 | In `sign` they write the signer_infos into `auth_info_bytes` and the messages into `body_bytes`. Those bytes reach only the `SignDoc`, which the harness signer ignores, and the raw fields of `SignedTx`, which P1 does not read. The claim's `Any` uses prost's string and bytes encoders, not these. | `sign` branching on encoded bytes or lengths, or P1 reading raw bytes |
+| `common::key_account_id` | `PublicKey::to_account_id` | p1 | Returns `SUBJECT` for every key. `SUBJECT` is the real id of `KEY`, which `subject_is_the_real_account_id_of_the_signing_key` in `formal/tests/replay.rs` checks. `sign` hashes only its signer's key (builder.rs:432-433), and that key is `KEY` in every p1 harness, so each call returns the real value. It skips SHA-256, whose round loops run past the unwind bound. | `sign` hashing any key but its signer's, or p1 starting to vary the key |
 | `common::skip_account_wipe` | `<AccountId as Drop>::drop` | all | It only zeroes the bytes of an id being dropped, which nothing reads afterwards. | never, unless `AccountId`'s drop starts doing more |
 | `common::skip_field_unreachable` | `prost::encoding::skip_field` | codec | It fails verification if reached. A pass proves no decode skipped a field, so the stub changed nothing. | Nothing. A change shows up as a FAIL that names the stub. |
 | `common::merge_bytes_one_copy` | `prost::encoding::bytes::merge` | codec | Its body is prost's own `bytes::merge_one_copy`. Both replace the field with the next `len` bytes after the same checks. It avoids a `copy_to_bytes` recursion CBMC cannot rule out. | a prost upgrade |
@@ -67,7 +68,7 @@ Each stub replaces one function for cost or to range over outcomes. "Re-check wh
 | `p2_verify::ladder_by_account` | `morpheum_primitives::tx::accepted_preimages` | p2 | Fails for the harness's `LADDER_FAILS` account number and returns one rung otherwise. The verifier passes the account number only to this function (verifier.rs:179-185), and it passes rung bytes only to the signature check, which is itself a stub with any outcome. So one rung reaches every outcome a longer ladder can. | the verifier using the account number or the `auth_info` bytes (verifier.rs:169-172) elsewhere, or reading rung contents or the rung kind |
 | `p2_verify::any_signature_outcome` | `verifier::verify_signature` | p2 | Any outcome on every call. | none |
 | `p2_verify::any_public_key` | `PublicKey::from_proto_any` | p2 | Any Ed25519 key, or a parse error. The key reaches only the signature check and `to_account_id` (both stubs with any outcome) and `infer_wallet_type`, which sets only metadata. So no other key type reaches a claim check this one cannot. | the verifier using the key type in a claim check |
-| `p2_verify::any_account_id` | `PublicKey::to_account_id` | p2 | Any id, so the claim's issuer may or may not match the signer. | none |
+| `p2_verify::any_account_id` | `PublicKey::to_account_id` | p2 | Any id on every call, so the claim's subject may or may not match the signer. The verifier calls it twice per signer (verifier.rs:230, 236). The real function returns the same id both times, and the stub may return two, which only adds outcomes. | none |
 | `p2_verify::default_auth_info`, `default_body` | `<AuthInfo as Clone>::clone`, `<TxBody as Clone>::clone` | p2 | The verifier clones them into `VerifiedTx` on success. P2 reads only whether the call failed, and a clone cannot fail. | P2 reading `VerifiedTx` contents |
 
 No stub passes a harness choice through a `static`. Under Kani 0.68, a harness that wrote a zero-initialised `static mut` saw an unrelated `Vec::new()` come back with capacity 1. Keep it that way. Draw inside the stub, or pass the value through the stubbed function's arguments as p2 does.
@@ -98,18 +99,18 @@ Each row is a break applied to the real code in a scratch copy, the harness that
 
 | Break | Edit | Run | Verdict | Check that catches it |
 | --- | --- | --- | --- | --- |
-| M1 | delete the claim range check in `sign` (builder.rs:487-491) | `formal/run.sh p1_manual_nonce_setter_stores_nothing`, and `cargo test --manifest-path formal/Cargo.toml --test replay` fails | FAIL | `sign_case::assert_p1.assertion.4` "nonce.sub inside the attached claim's [start, end)" |
-| M2 | make `sign`'s range check inclusive (`..=`) (builder.rs:487) | `formal/run.sh p1_manual_nonce_new_stores_same`, and `cargo test --manifest-path formal/Cargo.toml --test replay` fails | FAIL | `sign_case::assert_p1.assertion.4` "nonce.sub inside the attached claim's [start, end)" |
-| M3 | start the default nonce at the range end (builder.rs:364) | `formal/run.sh p1_default_nonce_setter_stores_nothing`, and `cargo test --manifest-path formal/Cargo.toml --test replay` fails | VACUOUS | `p1_sign::sign_and_check.cover.3` "Ok with an embedded claim" |
-| M5 | stamp the transaction with `sub + 1` (builder.rs:551) | `formal/run.sh p1_default_nonce_new_stores_same`, and `cargo test --manifest-path formal/Cargo.toml --test replay` fails | FAIL | `sign_case::assert_p1.assertion.4` "nonce.sub inside the attached claim's [start, end)" |
-| NOSI | drop the signer_info when a claim is attached (builder.rs:502) | `formal/run.sh p1_default_nonce_setter_stores_nothing`, and `cargo test --manifest-path formal/Cargo.toml --test replay` fails | FAIL | `sign_case::assert_p1.assertion.8` "an attached claim is embedded somewhere" |
+| M1 | delete the claim range check in `sign` (builder.rs:502-506) | `formal/run.sh p1_manual_nonce_setter_stores_nothing`, and `cargo test --manifest-path formal/Cargo.toml --test replay` fails | FAIL | `sign_case::assert_p1.assertion.4` "nonce.sub inside the attached claim's [start, end)" |
+| M2 | make `sign`'s range check inclusive (`..=`) (builder.rs:502) | `formal/run.sh p1_manual_nonce_new_stores_same`, and `cargo test --manifest-path formal/Cargo.toml --test replay` fails | FAIL | `sign_case::assert_p1.assertion.4` "nonce.sub inside the attached claim's [start, end)" |
+| M3 | start the default nonce at the range end (builder.rs:368) | `formal/run.sh p1_default_nonce_setter_stores_nothing`, and `cargo test --manifest-path formal/Cargo.toml --test replay` fails | VACUOUS | `p1_sign::sign_and_check.cover.3` "Ok with an embedded claim" |
+| M5 | stamp the transaction with `sub + 1` (builder.rs:566) | `formal/run.sh p1_default_nonce_new_stores_same`, and `cargo test --manifest-path formal/Cargo.toml --test replay` fails | FAIL | `sign_case::assert_p1.assertion.4` "nonce.sub inside the attached claim's [start, end)" |
+| NOSI | drop the signer_info when a claim is attached (builder.rs:517) | `formal/run.sh p1_default_nonce_setter_stores_nothing`, and `cargo test --manifest-path formal/Cargo.toml --test replay` fails | FAIL | `sign_case::assert_p1.assertion.8` "an attached claim is embedded somewhere" |
 | M4 | encode the range start into the end field, in `to_proto_inner` (claim.rs:268-269) | `formal/run.sh codec`, and `cargo test --manifest-path formal/Cargo.toml --test codec_roundtrip` fails | FAIL | `codec::roundtrip.assertion.1` "the decoded claim is the embedded claim" |
 | M9 | encode start and end swapped, in `to_proto_inner` (claim.rs:268-269) | `formal/run.sh codec`, and `cargo test --manifest-path formal/Cargo.toml --test codec_roundtrip` fails | FAIL | `codec::roundtrip.assertion.1` "the decoded claim is the embedded claim" |
 | V5 | decode the end from the start field, in `decode_from_signing_options` (claim.rs:251) | `formal/run.sh codec`, and `cargo test --manifest-path formal/Cargo.toml --test codec_roundtrip` fails | FAIL | `codec::roundtrip.assertion.1` "the decoded claim is the embedded claim" |
-| V1 | delete the verifier's range check (verifier.rs:242-246) | `formal/run.sh p2_out_of_range_rejected` | FAIL | `p2_verify::p2_out_of_range_rejected.assertion.1` "a claim-bearing tx whose nonce is outside the range is rejected" |
-| V2 | make the verifier's range check inclusive (`..=`) (verifier.rs:242) | `formal/run.sh p2_out_of_range_rejected` | FAIL | `p2_verify::p2_out_of_range_rejected.assertion.1` "a claim-bearing tx whose nonce is outside the range is rejected" |
-| V3 | skip the range check when the nonce is missing (verifier.rs:237-246) | `formal/run.sh p2_out_of_range_rejected` | FAIL | `p2_verify::p2_out_of_range_rejected.assertion.1` "a claim-bearing tx whose nonce is outside the range is rejected" |
-| V6 | range-check only the first signer's claim (verifier.rs:242) | `formal/run.sh p2_out_of_range_rejected` | FAIL | `p2_verify::p2_out_of_range_rejected.assertion.1` "a claim-bearing tx whose nonce is outside the range is rejected" |
+| V1 | delete the verifier's range check (verifier.rs:246-250) | `formal/run.sh p2_out_of_range_rejected` | FAIL | `p2_verify::p2_out_of_range_rejected.assertion.1` "a claim-bearing tx whose nonce is outside the range is rejected" |
+| V2 | make the verifier's range check inclusive (`..=`) (verifier.rs:246) | `formal/run.sh p2_out_of_range_rejected` | FAIL | `p2_verify::p2_out_of_range_rejected.assertion.1` "a claim-bearing tx whose nonce is outside the range is rejected" |
+| V3 | skip the range check when the nonce is missing (verifier.rs:241-250) | `formal/run.sh p2_out_of_range_rejected` | FAIL | `p2_verify::p2_out_of_range_rejected.assertion.1` "a claim-bearing tx whose nonce is outside the range is rejected" |
+| V6 | range-check only the first signer's claim (verifier.rs:246) | `formal/run.sh p2_out_of_range_rejected` | FAIL | `p2_verify::p2_out_of_range_rejected.assertion.1` "a claim-bearing tx whose nonce is outside the range is rejected" |
 
 M3 is VACUOUS, not FAIL. The default nonce then sits outside the range, so `sign` refuses every claim, and no `Ok` is left to check. Under M1 the range-refusal cover also becomes unsatisfiable, and FAIL takes precedence.
 
@@ -119,31 +120,31 @@ M3 is VACUOUS, not FAIL. The default nonce then sits outside the range, so `sign
 
 ## Cost
 
-Measured at the sync commit with `run.sh` and 2 jobs, on a 96 GiB machine at load 6 to 14. Peak memory is `/usr/bin/time`'s maximum resident set size, which includes CBMC.
+Measured at the sync commit with `run.sh` and 2 jobs, on a 96 GiB machine at load 6 to 13. Peak memory is `/usr/bin/time`'s maximum resident set size, which includes CBMC.
 
 | Harness | Wall time | Peak memory | Covers |
 | --- | --- | --- | --- |
-| `p1_sign::p1_default_nonce_new_stores_nothing` | 33 s | 0.8 GiB | 1 of 6 satisfied (5 unreachable) |
-| `p1_sign::p1_default_nonce_new_stores_same` | 104 s | 5.2 GiB | 2 of 6 satisfied (4 unreachable) |
-| `p1_sign::p1_default_nonce_setter_stores_nothing` | 117 s | 4.6 GiB | 2 of 6 satisfied (4 unreachable) |
-| `p1_sign::p1_default_nonce_setter_stores_other` | 63 s | 5.1 GiB | 1 of 6 satisfied (5 unreachable) |
-| `p1_sign::p1_default_nonce_setter_stores_same` | 107 s | 5.0 GiB | 2 of 6 satisfied (4 unreachable) |
-| `p1_sign::p1_manual_nonce_new_stores_nothing` | 34 s | 0.8 GiB | 1 of 6 satisfied (5 unreachable) |
-| `p1_sign::p1_manual_nonce_new_stores_same` | 113 s | 5.0 GiB | 3 of 6 satisfied (3 unreachable) |
-| `p1_sign::p1_manual_nonce_setter_stores_nothing` | 112 s | 5.0 GiB | 3 of 6 satisfied (3 unreachable) |
-| `p1_sign::p1_manual_nonce_setter_stores_other` | 61 s | 5.0 GiB | 1 of 6 satisfied (5 unreachable) |
-| `p1_sign::p1_manual_nonce_setter_stores_same` | 113 s | 5.2 GiB | 3 of 6 satisfied (3 unreachable) |
-| `p1_sign::p1_provider_nonce_new_stores_nothing` | 100 s | 4.5 GiB | 2 of 6 satisfied (4 unreachable) |
-| `p1_sign::p1_provider_nonce_new_stores_same` | 199 s | 10.3 GiB | 4 of 6 satisfied (2 unreachable) |
-| `p1_sign::p1_provider_nonce_setter_stores_nothing` | 202 s | 10.5 GiB | 4 of 6 satisfied (2 unreachable) |
-| `p1_sign::p1_provider_nonce_setter_stores_other` | 106 s | 9.7 GiB | 1 of 6 satisfied (5 unreachable) |
-| `p1_sign::p1_provider_nonce_setter_stores_same` | 197 s | 10.7 GiB | 4 of 6 satisfied (2 unreachable) |
-| `p2_verify::p2_in_range_can_pass` | 133 s | 9.6 GiB | 1 of 1 satisfied |
-| `p2_verify::p2_out_of_range_rejected` | 246 s | 18.0 GiB | 3 of 3 satisfied |
-| `codec::codec_roundtrip_long_range` | 12 s | 0.7 GiB | none |
+| `p1_sign::p1_default_nonce_new_stores_nothing` | 33 s | 0.9 GiB | 1 of 6 satisfied (5 unreachable) |
+| `p1_sign::p1_default_nonce_new_stores_same` | 112 s | 4.9 GiB | 2 of 6 satisfied (4 unreachable) |
+| `p1_sign::p1_default_nonce_setter_stores_nothing` | 112 s | 4.8 GiB | 2 of 6 satisfied (4 unreachable) |
+| `p1_sign::p1_default_nonce_setter_stores_other` | 65 s | 4.8 GiB | 1 of 6 satisfied (5 unreachable) |
+| `p1_sign::p1_default_nonce_setter_stores_same` | 116 s | 5.2 GiB | 2 of 6 satisfied (4 unreachable) |
+| `p1_sign::p1_manual_nonce_new_stores_nothing` | 33 s | 0.9 GiB | 1 of 6 satisfied (5 unreachable) |
+| `p1_sign::p1_manual_nonce_new_stores_same` | 112 s | 5.4 GiB | 3 of 6 satisfied (3 unreachable) |
+| `p1_sign::p1_manual_nonce_setter_stores_nothing` | 121 s | 5.1 GiB | 3 of 6 satisfied (3 unreachable) |
+| `p1_sign::p1_manual_nonce_setter_stores_other` | 60 s | 4.9 GiB | 1 of 6 satisfied (5 unreachable) |
+| `p1_sign::p1_manual_nonce_setter_stores_same` | 119 s | 5.2 GiB | 3 of 6 satisfied (3 unreachable) |
+| `p1_sign::p1_provider_nonce_new_stores_nothing` | 96 s | 4.5 GiB | 2 of 6 satisfied (4 unreachable) |
+| `p1_sign::p1_provider_nonce_new_stores_same` | 207 s | 11.0 GiB | 4 of 6 satisfied (2 unreachable) |
+| `p1_sign::p1_provider_nonce_setter_stores_nothing` | 216 s | 10.0 GiB | 4 of 6 satisfied (2 unreachable) |
+| `p1_sign::p1_provider_nonce_setter_stores_other` | 109 s | 9.3 GiB | 1 of 6 satisfied (5 unreachable) |
+| `p1_sign::p1_provider_nonce_setter_stores_same` | 203 s | 10.6 GiB | 4 of 6 satisfied (2 unreachable) |
+| `p2_verify::p2_in_range_can_pass` | 137 s | 9.4 GiB | 1 of 1 satisfied |
+| `p2_verify::p2_out_of_range_rejected` | 212 s | 16.7 GiB | 3 of 3 satisfied |
+| `codec::codec_roundtrip_long_range` | 14 s | 0.7 GiB | none |
 | `codec::codec_roundtrip_short_range` | 14 s | 0.7 GiB | none |
 
-The whole run took 1036 s with 2 jobs. The cargo tests take under a second once built.
+The whole run took 1069 s with 2 jobs. The cargo tests take under a second once built.
 
 ## Kani notes for this crate
 

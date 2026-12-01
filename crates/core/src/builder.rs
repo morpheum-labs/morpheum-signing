@@ -18,7 +18,7 @@ use crate::{
     nonce::{BoxedNonceProvider, NonceProvider},
     proto::tx::v1::{self as tx, AuthInfo, ModeInfo, Nonce, SignerInfo, Tx, TxBody, TxRaw},
     signer::Signer,
-    types::{SignedTx, SigningOptions},
+    types::{PublicKey, SignedTx, SigningOptions},
     wallet_adapter::{BoxedWalletAdapter, WalletAdapter},
     TxGasLimit,
 };
@@ -345,6 +345,10 @@ impl<S: Signer> TxBuilder<S> {
     /// that `sub` is inside `[start, end)`. Otherwise `sign` returns
     /// [`SigningError::InvalidClaim`] and does not sign.
     ///
+    /// The claim's `subject` must be the signing key's account id, the one
+    /// the verifier derives from `SignerInfo.public_key`. Any other subject
+    /// returns [`SigningError::InvalidClaim`] and does not sign.
+    ///
     /// When the signer stores a claim, different bytes also return
     /// [`SigningError::InvalidClaim`] and do not sign. The same bytes still
     /// sign.
@@ -410,16 +414,27 @@ impl<S: Signer> TxBuilder<S> {
             }
         }
 
-        // A claim that cannot sign (expired, empty nonce range, no signature)
-        // is refused here, before the nonce is resolved, for the reason the
-        // genesis guard gives above. Only the range check needs the nonce, so
-        // it stays with the claim block below.
+        // A claim that cannot sign (expired, empty nonce range, no signature,
+        // or issued to a key other than this signer's) is refused here, before
+        // the nonce is resolved, for the reason the genesis guard gives above.
+        // Only the range check needs the nonce, so it stays with the claim
+        // block below.
+        //
+        // The subject is compared with the account id the verifier derives:
+        // the key in `SignerInfo.public_key`, not `Signer::account_id`, which
+        // a signer may override with an id unrelated to its key.
         if let Some(claim) = &self.trading_key_claim {
             let now_secs = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_secs())
                 .unwrap_or(0);
             claim.validate(now_secs)?;
+            let signing_key = PublicKey::from_proto_any(&self.signer.public_key_proto())?;
+            if claim.subject != signing_key.to_account_id() {
+                return Err(SigningError::invalid_claim(
+                    "trading key claim subject is not the signing key",
+                ));
+            }
         }
 
         // 1. Resolve nonce: manual > provider > default fallback
@@ -747,7 +762,7 @@ mod tests {
     async fn an_invalid_claim_does_not_burn_a_monotonic_nonce() {
         let valid = TradingKeyClaim {
             issuer: AccountId([0x11; 32]),
-            subject: AccountId([0x22; 32]),
+            subject: StubSigner.public_key().to_account_id(),
             permissions: 1,
             max_daily_usd: 1_000,
             expiry_timestamp: u64::MAX,
@@ -797,6 +812,48 @@ mod tests {
                 "{case}: the nonce provider must not be consulted for a claim that cannot sign",
             );
         }
+    }
+
+    /// A claim issued to another key is refused before the nonce provider is
+    /// consulted. The verifier rejects it, so the nonce would be burned on a
+    /// transaction the chain never accepts.
+    #[tokio::test]
+    async fn a_claim_for_another_key_does_not_burn_a_monotonic_nonce() {
+        let other_key = AccountId([0x22; 32]);
+        assert_ne!(other_key, StubSigner.public_key().to_account_id());
+        let claim = TradingKeyClaim {
+            issuer: AccountId([0x11; 32]),
+            subject: other_key,
+            permissions: 1,
+            max_daily_usd: 1_000,
+            expiry_timestamp: u64::MAX,
+            nonce_sub_range_start: 0,
+            nonce_sub_range_end: 10,
+            signature: Signature::Ed25519([0x33; 64]),
+        };
+
+        let calls = Arc::new(AtomicUsize::new(0));
+        let err = TxBuilder::new(StubSigner)
+            .chain_id("morpheum-test-1")
+            .with_genesis_hash(TEST_GENESIS_HASH)
+            .with_trading_key_claim(claim)
+            .with_nonce_provider(CountingNonceProvider {
+                calls: Arc::clone(&calls),
+            })
+            .add_message(stub_message())
+            .sign()
+            .await
+            .expect_err("a claim issued to another key must not be signable");
+
+        assert!(
+            matches!(err, SigningError::InvalidClaim(_)),
+            "expected InvalidClaim, got {err:?}"
+        );
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            0,
+            "the nonce provider must not be consulted for a claim issued to another key",
+        );
     }
 
     /// A signer that records the `SignDoc` it was handed — the exact bytes its

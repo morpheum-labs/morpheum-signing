@@ -74,9 +74,15 @@ async function main() {
         // Build a TradingKeyClaim using the fluent builder
         const nowSecs = Math.floor(Date.now() / 1000);
 
+        // The subject is the account id of the key that signs: the SHA-256
+        // of the 20-byte address MetaMask signs with.
+        const [address] = await window.ethereum.request({ method: "eth_requestAccounts" });
+        const addressBytes = Uint8Array.from(address.slice(2).match(/../g), (b: string) => parseInt(b, 16));
+        const signingAccountId = new Uint8Array(await crypto.subtle.digest("SHA-256", addressBytes));
+
         const claim = new VcClaimBuilder()
-            .issuer(new Uint8Array(32).fill(1))     // 32-byte issuer AccountId
-            .subject(new Uint8Array(32).fill(2))     // 32-byte subject AccountId
+            .issuer(new Uint8Array(32).fill(1))     // the account owner's AccountId
+            .subject(signingAccountId)               // the key that signs
             .permissions(0x01n)                      // TRADE permission
             .maxDailyUsd(100_000n)                    // $100k daily limit
             .expiry(BigInt(nowSecs + 86_400))                // 24 hours from now

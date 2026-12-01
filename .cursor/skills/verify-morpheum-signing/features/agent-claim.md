@@ -11,8 +11,8 @@ A caller builds a `TradingKeyClaim`, wraps it in an `AgentSigner`, and signs wit
 
 ## How to get to it (user POV)
 
-- Build the claim with `VcClaimBuilder` as `crates/native/examples/agent.rs` does. Issuer and subject are `AccountId([1u8; 32])`. Permissions are `1 << 0`. The nonce sub-range is 1000 to 2000. The signature is `Signature::Ed25519([1u8; 64])`, a public placeholder in that file.
-- Call `AgentSigner::new` with trading-key seed `[99u8; 32]`, that agent id, and the claim.
+- Build the claim with `VcClaimBuilder` as `crates/native/examples/agent.rs` does. The issuer is the owner `AccountId([2u8; 32])`. The subject is the trading key's account id, `public_key().to_account_id()` of an `AgentSigner` with seed `[99u8; 32]`. Permissions are `1 << 0`. The nonce sub-range is 1000 to 2000. The signature is `Signature::Ed25519([1u8; 64])`, a public placeholder in that file.
+- Call `AgentSigner::new` with trading-key seed `[99u8; 32]`, agent id `AccountId([1u8; 32])`, and the claim.
 - Call `agent(signer).chain_id("morpheum-test-1").with_genesis_hash([0x5A_u8; 32])`, set the memo from the example, add the market `Any`, call `with_trading_key_claim`, and `sign().await`.
 - Read `Claim sub-range size`, the success line, `TxHash`, and `Raw bytes len`.
 
@@ -37,4 +37,5 @@ Preconditions:
 - `sub_range_size` is `nonce_sub_range_end - nonce_sub_range_start`. The example uses 1000 and 2000, so the line is `1000`. A different range that still signs is not this drive.
 - Claim expiry uses `SystemTime::now()`. The `TxHash` changes between runs. The helper checks hash shape, not a golden hash.
 - The trading-key seed `[99u8; 32]` is a public constant in the example. Do not replace it with a live key.
+- The claim's subject must be the trading key's account id. `sign()` refuses any other subject with `InvalidClaim`, so the example then exits non-zero. The agent id is not that account id: `AgentSigner::account_id` returns the agent id, not the key's id.
 - Cleanup deletes the binary. Launch again before another drive of the same run id.

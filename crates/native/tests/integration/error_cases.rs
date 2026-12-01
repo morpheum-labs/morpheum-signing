@@ -34,7 +34,7 @@ pub async fn test_expired_trading_key_claim() {
 
     let expired_claim = VcClaimBuilder::new()
         .issuer(test_account_id())
-        .subject(test_account_id())
+        .subject(trading_key_account_id())
         .permissions(1)
         .max_daily_usd(1000)
         .expiry(now + 10) // will be valid for build
@@ -49,7 +49,11 @@ pub async fn test_expired_trading_key_claim() {
         ..expired_claim
     };
 
-    let signer = AgentSigner::new(&[99u8; 32], test_account_id(), Some(expired_claim.clone()));
+    let signer = AgentSigner::new(
+        &TRADING_KEY_SEED,
+        test_account_id(),
+        Some(expired_claim.clone()),
+    );
 
     let result = agent(signer)
         .chain_id("morpheum-test-1")
