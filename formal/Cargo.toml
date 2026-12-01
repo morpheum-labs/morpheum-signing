@@ -1,0 +1,20 @@
+[package]
+name = "morpheum-signing-formal"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[dependencies]
+morpheum-signing-core = { path = "../crates/core", features = ["full-crypto"] }
+# Only to name the stubbed primitives functions and build their return values;
+# the core crate already depends on it with full-protos, so this adds no feature.
+morpheum-primitives = { path = "../../morpheum-primitives", features = ["full-protos"] }
+async-trait = "0.1"
+bytes = "1"
+prost = { version = "0.14", default-features = false, features = ["derive"] }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
+
+# Kept out of the main workspace, as fuzz/ is.
+[workspace]
